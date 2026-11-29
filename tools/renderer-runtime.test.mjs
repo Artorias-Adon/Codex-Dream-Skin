@@ -36,7 +36,7 @@ function classList(initial) {
 function makeFixture({
   nativeAppearance = "dark", settings = false, settingsPanel = false, adopted = true,
   generic = false, genericComposer = true, genericHome = false, genericSearch = false,
-  modernMessages = false, modernComposerLayout = false, cachedPages = false,
+  modernMessages = false, modernComposerLayout = false, modernTitlebar = false, cachedPages = false,
   pathname = "/index.html", initialRoute = "",
 } = {}) {
   const attrs = new Map();
@@ -167,7 +167,8 @@ function makeFixture({
   } else if (!settings && !settingsPanel) {
     partFixtures.sidebar = makeDomNode("sidebar", body);
     partFixtures.main = makeDomNode("main", body);
-    partFixtures.header = makeDomNode("header", body);
+    partFixtures.header = makeDomNode("header", body,
+      new Map(modernTitlebar ? [["data-app-shell-titlebar", "true"]] : []));
     partFixtures.home = makeDomNode("home", partFixtures.main);
     partFixtures.homeHero = makeDomNode("home-hero", partFixtures.home);
     partFixtures.homeIcon = makeDomNode("home-icon", partFixtures.homeHero);
@@ -190,7 +191,9 @@ function makeFixture({
     partFixtures.composerToolbar = makeDomNode("composer-toolbar", partFixtures.composer);
     register("aside.app-shell-left-panel", partFixtures.sidebar);
     register("main:is(.main-surface, [data-app-shell-main-surface], [class*=\"_MainContentSurface_\"])", partFixtures.main);
-    register("header:is(.app-header-tint, [data-app-shell-header-edge-scroll], [class*=\"_Header_\"])", partFixtures.header);
+    if (!modernTitlebar) {
+      register("header:is(.app-header-tint, [data-app-shell-header-edge-scroll], [data-app-shell-titlebar], [class*=\"_Header_\"])", partFixtures.header);
+    }
     register('[data-testid="home-icon"]', partFixtures.homeIcon);
     register('[data-feature="game-source"]', partFixtures.homeHero);
     register('[role="main"]:has([data-testid="home-icon"])', partFixtures.home);
@@ -264,6 +267,10 @@ function makeFixture({
     querySelectorAll(selector) {
       if (selector === "[data-ds-part]") {
         return [...domNodes].filter((node) => node.getAttribute?.("data-ds-part") !== null);
+      }
+      if (partFixtures.header?.hasAttribute("data-app-shell-titlebar") &&
+          selector.startsWith("header:is(") && selector.includes("[data-app-shell-titlebar]")) {
+        return [partFixtures.header];
       }
       return [...(selectorNodes.get(selector) || [])];
     },
@@ -463,7 +470,7 @@ export async function runRendererRuntimeTest(assetRoot) {
   // canonical CSS therefore gates on the :has()-free home-route-css alias.
   assert.match(css, /main:is\(\.main-surface, \[data-app-shell-main-surface\], \[class\*=\"_MainContentSurface_\"\]\):has\(\[role="main"\]\)/);
   assert.match(css, /main:is\(\.main-surface, \[data-app-shell-main-surface\], \[class\*=\"_MainContentSurface_\"\]\):not\(:has\(\[role="main"\]\)\)/);
-  assert.match(css, /header:is\(\.app-header-tint, \[data-app-shell-header-edge-scroll\], \[class\*=\"_Header_\"\]\)/);
+  assert.match(css, /header:is\(\.app-header-tint, \[data-app-shell-header-edge-scroll\], \[data-app-shell-titlebar\], \[class\*=\"_Header_\"\]\)/);
   // Codex 26.924 tags the route wrapper with the same attribute, so the bare
   // form would hide the thread and composer with the fade (#415).
   assert.match(css, /:is\(\.app-shell-main-content-top-fade, \[data-app-shell-main-content-top-fade\]:not\(:has\(\*\)\), \[class\*=\"_MainContentTopFade_\"\]\)/);
@@ -737,6 +744,14 @@ export async function runRendererRuntimeTest(assetRoot) {
   }
   assert.equal(home.partFixtures.main.closest('[data-app-shell-active-page="false"]'), null,
     "The original Home fixture retains legacy DOM without active-page markers.");
+
+  const modernHeader = makeFixture({ modernTitlebar: true });
+  vm.runInNewContext(modernHeader.payloadFor(), modernHeader.context);
+  const modernHeaderScope = modernHeader.window.__CODEX_DREAM_SKIN_STATE__.scope;
+  assert.equal(modernHeaderScope.level, "L1",
+    "The Codex 26.11 title bar must satisfy L1 without legacy classes or attributes");
+  assert.ok(!modernHeaderScope.missingL1.includes("header-tint"));
+  assert.equal(modernHeader.partFixtures.header.getAttribute("data-ds-part"), "header");
 
   const cached = makeFixture({ cachedPages: true });
   vm.runInNewContext(cached.payloadFor(), cached.context);
